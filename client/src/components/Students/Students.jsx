@@ -4,6 +4,48 @@ import toast from 'react-hot-toast';
 import { studentsAPI, groupsAPI, smsAPI, attendanceAPI } from '../../utils/api';
 import { formatMoney, getStudentLevel, getPointsToNextLevel } from '../../utils/helpers';
 
+// ==================== TUG'ILGAN KUN ====================
+// Toshkent (UTC+5) bo'yicha bugungi sana
+function tashkentToday() {
+  const t = new Date(Date.now() + 5 * 60 * 60 * 1000);
+  return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() };
+}
+// "YYYY-MM-DD" yoki ISO → { y, m, d } (kun siljimasligi uchun +5 soat)
+function parseBirth(v) {
+  if (!v) return null;
+  const str = String(v);
+  const m = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return { y: +m[1], m: +m[2], d: +m[3] };
+  const t = new Date(new Date(str).getTime() + 5 * 60 * 60 * 1000);
+  if (Number.isNaN(t.getTime())) return null;
+  return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() };
+}
+const isLeap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+function ageFrom(b, today = tashkentToday()) {
+  if (!b) return null;
+  let a = today.y - b.y;
+  if (today.m < b.m || (today.m === b.m && today.d < b.d)) a -= 1;
+  return a >= 0 && a < 100 ? a : null;
+}
+function isBirthdayToday(b, today = tashkentToday()) {
+  if (!b) return false;
+  if (b.m === today.m && b.d === today.d) return true;
+  // 29-fevralda tug'ilganlar kabisa bo'lmagan yili 28-fevralda
+  return b.m === 2 && b.d === 29 && today.m === 2 && today.d === 28 && !isLeap(today.y);
+}
+const pad2 = (n) => String(n).padStart(2, '0');
+const toInputDate = (b) => (b ? `${b.y}-${pad2(b.m)}-${pad2(b.d)}` : '');
+const toUzDate = (b) => (b ? `${pad2(b.d)}.${pad2(b.m)}.${b.y}` : '');
+
+function BirthdayBadge({ age }) {
+  return (
+    <div className="mt-1 inline-flex items-center gap-1.5 pl-1 pr-2.5 py-0.5 rounded-full bg-gradient-to-r from-pink-500 via-rose-500 to-amber-400 text-white shadow-sm">
+      <span className="w-6 h-6 rounded-full bg-white/25 flex items-center justify-center text-sm animate-bounce">🎂</span>
+      <span className="text-[11px] font-bold whitespace-nowrap">Bugun tug'ilgan kuni!{age ? ` ${age} yosh` : ''} 🎉</span>
+    </div>
+  );
+}
+
 export default function Students() {
   const [students, setStudents] = useState([]);
   const [groups, setGroups] = useState([]);
@@ -28,6 +70,9 @@ export default function Students() {
     const matchGroup = !filterGroup || s.groupId === filterGroup;
     return matchSearch && matchGroup;
   });
+
+  const today = tashkentToday();
+  const birthdaysToday = students.filter(s => s.status === 'ACTIVE' && isBirthdayToday(parseBirth(s.birthDate), today));
 
   const handleSave = async (form) => {
     try {
@@ -68,6 +113,25 @@ export default function Students() {
         </div>
       </div>
 
+      {birthdaysToday.length > 0 && (
+        <div className="relative overflow-hidden rounded-2xl p-4 bg-gradient-to-r from-pink-500 via-rose-500 to-amber-400 text-white shadow">
+          <div className="absolute -right-2 -top-3 text-6xl opacity-30 select-none">🎈🎉</div>
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-2xl bg-white/25 flex items-center justify-center text-3xl shrink-0">🎂</div>
+            <div className="min-w-0">
+              <p className="font-extrabold">Bugun tug'ilgan kun! 🎉</p>
+              <p className="text-sm text-white/90">
+                {birthdaysToday.map(s => {
+                  const a = ageFrom(parseBirth(s.birthDate), today);
+                  return `${s.fullName}${a ? ` (${a} yosh)` : ''}`;
+                }).join(', ')}
+              </p>
+              <p className="text-[11px] text-white/80 mt-0.5">Tabrik guruhlar va Roboschool kanaliga avtomatik yuboriladi</p>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -77,16 +141,24 @@ export default function Students() {
             </tr></thead>
             <tbody>{filtered.map((s, i) => {
               const c = s.group?.course;
+              const birth = parseBirth(s.birthDate);
+              const bday = isBirthdayToday(birth, today);
+              const age = birth ? ageFrom(birth, today) : s.age;
               return (
-                <tr key={s.id} className="border-t border-gray-50 hover:bg-gray-50/50">
+                <tr key={s.id} className={`border-t border-gray-50 ${bday ? 'bg-pink-50/70 hover:bg-pink-50' : 'hover:bg-gray-50/50'}`}>
                   <td className="px-3 py-3 text-gray-400 font-semibold text-center">{i + 1}</td>
                   <td className="px-3 py-3"><div className="flex items-center gap-2">
-                    <div className="w-9 h-9 rounded-lg flex items-center justify-center text-white font-bold text-sm" style={{ background: c?.color || '#6B7280' }}>{s.fullName.charAt(0)}</div>
+                    <div className={`w-9 h-9 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0 ${bday ? 'ring-2 ring-pink-400 ring-offset-1' : ''}`} style={{ background: bday ? 'linear-gradient(135deg,#EC4899,#F59E0B)' : (c?.color || '#6B7280') }}>{bday ? '🎂' : s.fullName.charAt(0)}</div>
                     <div><p className="font-semibold">{s.fullName} <span className="text-xs" title={`${s.totalPoints || 0} ball`}>{getStudentLevel(s.totalPoints).emoji}</span></p><div className="flex items-center gap-1">
                       <span className={`text-xs px-1.5 py-0.5 rounded font-medium ${s.status === 'ACTIVE' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>{s.status === 'ACTIVE' ? 'Faol' : 'Nofaol'}</span>
                       {s.metrikaNumber && <span className="text-xs text-gray-400">• {s.metrikaNumber}</span>}
-                    </div></div></div></td>
-                  <td className="px-3 py-3 text-gray-600">{s.age}</td>
+                    </div>
+                    {bday && <BirthdayBadge age={age} />}
+                  </div></div></td>
+                  <td className="px-3 py-3 text-gray-600">
+                    <p>{age ?? '—'}</p>
+                    {birth && <p className="text-[10px] text-gray-400 whitespace-nowrap">🎂 {toUzDate(birth)}</p>}
+                  </td>
                   <td className="px-3 py-3"><span className="text-xs px-2 py-1 rounded-lg font-semibold" style={{ background: `${c?.color}15`, color: c?.color }}>{c?.icon} {s.group?.name || '—'}</span></td>
                   <td className="px-3 py-3"><div><p className="text-sm text-gray-800">{s.fatherName || '—'}</p>{s.fatherPhone && <p className="text-xs text-gray-400 font-mono">{s.fatherPhone}</p>}</div></td>
                   <td className="px-3 py-3"><div><p className="text-sm text-gray-800">{s.motherName || '—'}</p>{s.motherPhone && <p className="text-xs text-gray-400 font-mono">{s.motherPhone}</p>}</div></td>
@@ -117,7 +189,8 @@ function StudentFormModal({ student, groups, onSave, onClose }) {
   const [f, setF] = useState({
     firstName: student ? (nameParts.slice(1).join(' ') || '') : '',
     lastName: student ? (nameParts[0] || '') : '',
-    fullName: student?.fullName || '', age: student?.age || '', metrikaNumber: student?.metrikaNumber || '',
+    fullName: student?.fullName || '', age: ageFrom(parseBirth(student?.birthDate)) ?? (student?.age || ''), metrikaNumber: student?.metrikaNumber || '',
+    birthDate: toInputDate(parseBirth(student?.birthDate)),
     fatherName: student?.fatherName || '', fatherPhone: student?.fatherPhone || '',
     motherName: student?.motherName || '', motherPhone: student?.motherPhone || '',
     parentPhone: student?.parentPhone || '', address: student?.address || '',
@@ -144,9 +217,18 @@ function StudentFormModal({ student, groups, onSave, onClose }) {
           <div><h4 className="text-sm font-bold text-gray-700 mb-3">👤 Asosiy</h4><div className="grid grid-cols-2 gap-4">
             <div><label className="block text-xs font-semibold text-gray-600 mb-1">Familiya *</label><input className={ic} value={f.lastName} onChange={e => updateName('lastName', e.target.value)} placeholder="Karimov" /></div>
             <div><label className="block text-xs font-semibold text-gray-600 mb-1">Ism *</label><input className={ic} value={f.firstName} onChange={e => updateName('firstName', e.target.value)} placeholder="Aziz" /></div>
-            <div><label className="block text-xs font-semibold text-gray-600 mb-1">Yoshi</label><input className={ic} type="number" value={f.age} onChange={e => setF({...f, age: e.target.value})} /></div>
+            <div><label className="block text-xs font-semibold text-gray-600 mb-1">🎂 Tug'ilgan sana</label>
+              <input className={ic} type="date" value={f.birthDate} max={toInputDate(tashkentToday())} min="2000-01-01"
+                onChange={e => {
+                  const v = e.target.value;
+                  const a = ageFrom(parseBirth(v));
+                  setF({ ...f, birthDate: v, age: a ?? f.age });
+                }} /></div>
+            <div><label className="block text-xs font-semibold text-gray-600 mb-1">Yoshi {f.birthDate && <span className="font-normal text-gray-400">(avtomatik)</span>}</label>
+              <input className={`${ic} ${f.birthDate ? 'bg-gray-50 text-gray-500' : ''}`} type="number" value={f.age} readOnly={!!f.birthDate}
+                onChange={e => setF({...f, age: e.target.value})} /></div>
             <div><label className="block text-xs font-semibold text-gray-600 mb-1">Metrika</label><input className={ic} value={f.metrikaNumber} onChange={e => setF({...f, metrikaNumber: e.target.value})} placeholder="I-TM 1234567" /></div>
-            <div className="col-span-2"><label className="block text-xs font-semibold text-gray-600 mb-1">Manzil</label><input className={ic} value={f.address} onChange={e => setF({...f, address: e.target.value})} /></div>
+            <div><label className="block text-xs font-semibold text-gray-600 mb-1">Manzil</label><input className={ic} value={f.address} onChange={e => setF({...f, address: e.target.value})} /></div>
           </div></div>
           <div><h4 className="text-sm font-bold text-gray-700 mb-3">👨‍👩‍👦 Ota-ona</h4><div className="grid grid-cols-2 gap-4">
             <div><label className="block text-xs font-semibold text-gray-600 mb-1">👨 Otasi</label><input className={ic} value={f.fatherName} onChange={e => setF({...f, fatherName: e.target.value})} /></div>
@@ -206,7 +288,7 @@ function StudentFormModal({ student, groups, onSave, onClose }) {
             <button onClick={() => {
               if (!f.fullName || !f.parentPhone) { toast.error("Ism va telefon kerak!"); return; }
               const { firstName, lastName, ...rest } = f;
-              onSave({ ...rest, age: f.age ? Number(f.age) : null, balance: Number(f.balance), progress: Number(f.progress), totalPoints: Number(f.totalPoints), groupId: f.groupId || null });
+              onSave({ ...rest, birthDate: f.birthDate || null, age: f.age ? Number(f.age) : null, balance: Number(f.balance), progress: Number(f.progress), totalPoints: Number(f.totalPoints), groupId: f.groupId || null });
             }}
               className="px-5 py-2.5 bg-teal-600 text-white rounded-xl text-sm font-semibold hover:bg-teal-700">{student ? 'Saqlash' : "Qo'shish"}</button>
           </div>
@@ -349,7 +431,11 @@ function ProfileModal({ student, onClose }) {
             <div className="flex justify-between items-start">
               <div>
                 <h2 className="text-xl font-extrabold">{s.fullName}</h2>
-                <p className="text-sm text-gray-500">{c?.icon} {s.group?.name || 'Guruhsiz'} • {s.age} yosh</p>
+                <p className="text-sm text-gray-500">{c?.icon} {s.group?.name || 'Guruhsiz'} • {parseBirth(s.birthDate) ? ageFrom(parseBirth(s.birthDate)) : s.age} yosh</p>
+                {parseBirth(s.birthDate) && (
+                  <p className="text-xs text-gray-400 mt-0.5">🎂 {toUzDate(parseBirth(s.birthDate))}</p>
+                )}
+                {isBirthdayToday(parseBirth(s.birthDate)) && <BirthdayBadge age={ageFrom(parseBirth(s.birthDate))} />}
               </div>
               <div className="text-right">
                 <span className="text-lg font-bold" style={{ color: level.color }}>{level.emoji} {level.name}</span>

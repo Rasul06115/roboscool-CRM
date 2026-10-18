@@ -154,22 +154,32 @@ async function runAnnouncements() {
     if (!claimed.length) continue;
 
     const chats = await targetChats(r.groupId);
-    if (!chats.length) continue;
-
     const text = caption({ ...r, points: Number(r.points), totalPoints: Number(r.totalPoints) });
     const fileId = avatar.fileIdOf(r.avatar);
+    const send = (chatId) => (fileId
+      ? bot.sendPhoto(chatId, fileId, { caption: text, parse_mode: 'HTML' })
+      : bot.sendMessage(chatId, text, { parse_mode: 'HTML' }));
 
+    // 1) Ota-onalar guruhlari
     for (const chatId of chats) {
       try {
-        const sent = fileId
-          ? await bot.sendPhoto(chatId, fileId, { caption: text, parse_mode: 'HTML' })
-          : await bot.sendMessage(chatId, text, { parse_mode: 'HTML' });
+        const sent = await send(chatId);
         await rememberMessage(chatId, sent?.message_id, r.studentId);
         announced += 1;
       } catch (err) {
         logger.warn('[announce] yuborilmadi', { chatId, error: err.message });
       }
       await new Promise((res) => setTimeout(res, 300));
+    }
+
+    // 2) Roboschool kanali
+    if (config.announceToChannel && config.congratsChannel) {
+      try {
+        await send(config.congratsChannel);
+        announced += 1;
+      } catch (err) {
+        logger.warn('[announce] kanalga yuborilmadi', { channel: config.congratsChannel, error: err.message });
+      }
     }
   }
   if (announced) logger.info('[announce] e\'lon qilindi', { announced });

@@ -1,5 +1,15 @@
 const prisma = require('../config/prisma');
 
+// Tug'ilgan sana: "YYYY-MM-DD" → UTC yarim tun (kun hech qachon siljimaydi); bo'sh → null
+function parseBirthDate(v) {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return undefined; // noto'g'ri format — o'zgartirmaymiz
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return Number.isNaN(d.getTime()) ? undefined : d;
+}
+
 exports.getAll = async (req, res, next) => {
   try {
     const { search, status, groupId, page = 1, limit = 500 } = req.query;
@@ -55,6 +65,8 @@ exports.create = async (req, res, next) => {
     for (const key of allowed) {
       if (req.body[key] !== undefined) data[key] = req.body[key];
     }
+    const birthDate = parseBirthDate(req.body.birthDate);
+    if (birthDate !== undefined) data.birthDate = birthDate;
     const student = await prisma.student.create({
       data,
       include: { group: { include: { course: true } } },
@@ -73,6 +85,8 @@ exports.update = async (req, res, next) => {
     for (const key of allowed) {
       if (req.body[key] !== undefined) data[key] = req.body[key];
     }
+    const birthDate = parseBirthDate(req.body.birthDate);
+    if (birthDate !== undefined) data.birthDate = birthDate;
     const student = await prisma.student.update({
       where: { id: req.params.id },
       data,

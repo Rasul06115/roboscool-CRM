@@ -33,6 +33,7 @@ const ADMIN_COMMANDS = [
   { command: 'parents_links', description: '🔗 Ulangan ota-onalar' },
   { command: 'parents_top5', description: '🏆 Joriy oy TOP-5' },
   { command: 'rasmsiz', description: '📷 Rasmi yo\'q o\'quvchilar' },
+  { command: 'tugilgan_kunlar', description: '🎂 Tug\'ilgan kunlar (7 kun)' },
   { command: 'ulash_elon', description: '📣 Guruhlarga "Farzandimni ulash" e\'loni' },
   { command: 'guruhlar', description: '👥 Ulangan Telegram guruhlar' },
   { command: 'stats', description: '📊 CRM statistika' },

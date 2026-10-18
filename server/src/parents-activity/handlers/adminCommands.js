@@ -5,6 +5,7 @@ const config = require('../config');
 const scheduler = require('../jobs/scheduler');
 const link = require('../services/link');
 const topReward = require('../services/topReward');
+const birthday = require('../services/birthday');
 const { escapeHtml } = require('../services/notification');
 const {
   currentWeekStart,
@@ -59,6 +60,10 @@ function register() {
         `<code>/parents_run_top5 2026-09</code> — aniq oy uchun\n` +
         `🎉 Tabriknoma (guruhlar + kanal) — CRM Boshqaruv sahifasidagi tugma\n` +
         `😴 O'tgan oy g'oliblari keyingi oy reytingda dam oladi\n\n` +
+        `<b>🎂 Tug'ilgan kunlar:</b>\n` +
+        `Har kuni 08:30 da guruhlar va kanalga avtomatik tabrik\n` +
+        `/tugilgan_kunlar — bugungi va keyingi 7 kun\n` +
+        `/tugilgan_kun_yubor — bugungilarni hozir e'lon qilish\n\n` +
         `<b>📷 Rasmlar:</b>\n` +
         `Botga rasm yuboring va ism-familiyani izohga yoki keyingi xabarda yozing\n` +
         `/rasmsiz — rasmi yo'q o'quvchilar\n\n` +
@@ -216,6 +221,41 @@ function register() {
     } catch (err) {
       logger.error('[parents] run_reminders', { error: err.message });
       await reply(msg.chat.id, `❌ Xato: ${err.message}`);
+    }
+  });
+
+  // /tugilgan_kunlar — bugungi va yaqin 7 kundagi tug'ilgan kunlar
+  bot.onText(/^\/tugilgan_kunlar(?:@\w+)?$/, async (msg) => {
+    if (msg.chat.type !== 'private' || !isAdmin(msg)) return;
+    try {
+      const list = await birthday.findUpcoming(7);
+      if (!list.length) {
+        await reply(msg.chat.id, "🎂 Keyingi 7 kunda tug'ilgan kun yo'q.\n\nℹ️ CRM'da o'quvchilarning <b>tug'ilgan sanasi</b> kiritilganini tekshiring.");
+        return;
+      }
+      const lines = list.map((s) =>
+        `${s.inDays === 0 ? '🎉 <b>BUGUN</b>' : s.inDays === 1 ? '⏰ Ertaga' : `📅 ${s.date}`} — ${escapeHtml(s.fullName)}` +
+        (s.age > 0 ? ` (${s.age} yosh)` : '') + (s.groupName ? ` <i>${escapeHtml(s.groupName)}</i>` : ''));
+      await reply(msg.chat.id, `🎂 <b>Tug'ilgan kunlar (7 kun)</b>\n\n${lines.join('\n')}`);
+    } catch (err) {
+      logger.error('[parents] tugilgan_kunlar', { error: err.message });
+      await reply(msg.chat.id, `❌ Xato: ${escapeHtml(err.message)}`);
+    }
+  });
+
+  // /tugilgan_kun_yubor — bugungilarni hozir e'lon qilish (oldin chiqqanlar qayta chiqmaydi)
+  bot.onText(/^\/tugilgan_kun_yubor(?:@\w+)?$/, async (msg) => {
+    if (msg.chat.type !== 'private' || !isAdmin(msg)) return;
+    try {
+      const r = await birthday.runBirthdays();
+      if (!r.announced) {
+        await reply(msg.chat.id, "ℹ️ Bugun e'lon qilinadigan yangi tug'ilgan kun yo'q (yoki allaqachon tabriklangan).");
+      }
+      // muvaffaqiyatli bo'lsa hisobotni runBirthdays o'zi yuboradi
+    } catch (err) {
+      const hint = String(err.message).includes('birthday_announcements')
+        ? "\n\nℹ️ bosqich11-migration.sql ni Neon'da ishga tushiring." : '';
+      await reply(msg.chat.id, `❌ Xato: ${escapeHtml(err.message)}${hint}`);
     }
   });
 

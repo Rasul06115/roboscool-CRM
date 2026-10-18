@@ -59,6 +59,13 @@ const config = {
   // 'group' — faqat o'quvchining /guruh_ulash qilingan guruhiga
   announceScope: strOr('ANNOUNCE_SCOPE', 'all') === 'group' ? 'group' : 'all',
   announceCron: strOr('ANNOUNCE_CRON', '* * * * *'), // har daqiqada tekshiradi
+  // 5+ ball e'loni Roboschool kanaliga ham chiqsinmi (o'chirish: ANNOUNCE_TO_CHANNEL=0)
+  announceToChannel: strOr('ANNOUNCE_TO_CHANNEL', '1') !== '0',
+
+  // Tug'ilgan kun tabrigi (guruhlar + kanal). Har soatning 30-daqiqasida, 08:30–19:30 Toshkent
+  // (server o'chib-yonsa yoki sana kun o'rtasida kiritilsa ham o'sha kuni chiqadi; takrorlanmaydi)
+  birthdayCron: strOr('BIRTHDAY_CRON', '30 3-14 * * *'),
+  birthdayEnabled: strOr('BIRTHDAY_ENABLED', '1') !== '0',
 
   // TOP-N oylik chegirma
   topCount: intOr('TOP_DISCOUNT_COUNT', 5),

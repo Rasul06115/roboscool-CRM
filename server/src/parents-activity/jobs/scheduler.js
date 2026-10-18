@@ -12,6 +12,7 @@ const subscription = require('../services/subscription');
 const link = require('../services/link');
 const topReward = require('../services/topReward');
 const announce = require('../services/announce');
+const birthday = require('../services/birthday');
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -291,7 +292,26 @@ function start() {
     }
   });
 
+  // Tug'ilgan kunlar: har soatning 30-daqiqasida (08:30–19:30), har o'quvchi yiliga 1 marta
+  if (config.birthdayEnabled) {
+    let bdRunning = false;
+    cron.schedule(config.birthdayCron, async () => {
+      if (bdRunning) return;
+      bdRunning = true;
+      try {
+        await birthday.runBirthdays();
+      } catch (err) {
+        if (!String(err.message).includes('birthday_announcements')) {
+          logger.error('[parents] CRON tug\'ilgan kun xato', { error: err.message });
+        }
+      } finally {
+        bdRunning = false;
+      }
+    });
+  }
+
   logger.info('[parents] Cron o\'rnatildi', {
+    birthdays: config.birthdayEnabled ? config.birthdayCron : 'off',
     weekly: config.weeklyCron,
     reminders: config.reminderCron,
     subs: config.dailySubscriptionCron,
@@ -306,4 +326,5 @@ module.exports = {
   runInactivityReminders,
   runSubscriptionCheck,
   runMonthlyTop: topReward.runMonthlyTop,
+  runBirthdays: birthday.runBirthdays,
 };
