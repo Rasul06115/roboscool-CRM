@@ -137,8 +137,10 @@ async function getReminderCandidates(chatId, weekStart, minMessages) {
   const ws = weekStart.toISOString().slice(0, 10);
   const rows = await prisma.$queryRaw`
     WITH seen AS (
+      -- Ulanmaganlar (o'quvchilar ham shu yerda bo'lishi mumkin) faqat sozlamada yoqilganda
       SELECT DISTINCT "telegram_id" FROM "parent_group_activity"
-      WHERE "chat_id" = ${cid} AND "message_count" > 0
+      WHERE ${Boolean(require('../config').reminderIncludeUnlinked)}::boolean
+        AND "chat_id" = ${cid} AND "message_count" > 0
         AND "last_message_at" >= (NOW() AT TIME ZONE 'UTC') - INTERVAL '60 days'
       UNION
       SELECT DISTINCT "telegram_id" FROM "parent_links"

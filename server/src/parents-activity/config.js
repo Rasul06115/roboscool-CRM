@@ -30,7 +30,7 @@ const config = {
   channelMarket: strOr('CHANNEL_ROBOSCHOOL_MARKET', '@roboschool_market'),
 
   // Ball tizimi
-  activeRewardPoints: intOr('PARENTS_ACTIVE_POINTS', 3),
+  activeRewardPoints: intOr('PARENTS_ACTIVE_POINTS', 2),
   // Haftada kamida shuncha faollik (xabar + izoh + reaksiya) — aktiv hisoblanadi
   minMessagesForActive: intOr('PARENTS_MIN_MESSAGES', 5),
   inactivityDays: intOr('PARENTS_INACTIVITY_DAYS', 7),
@@ -42,6 +42,9 @@ const config = {
   // (haftalik ish aniq 7 kunda takrorlangani uchun 6 kun — aks holda keyingi dushanba ham "yaqinda" deb o'tkazib yuboriladi)
   reminderCooldownDays: intOr('PARENTS_REMINDER_COOLDOWN_DAYS', 6),
   // Bitta guruhga bir martada eng ko'pi bilan nechta eslatma (spam bo'lmasligi uchun)
+  // Eslatma faqat telefon orqali ulangan ota-onalarga (o'quvchilar ulanmagan — ularga bormaydi).
+  // 1 qilinsa — guruhda yozgan ulanmaganlarga ham (o'quvchilarga ham ketib qolishi mumkin)
+  reminderIncludeUnlinked: strOr('PARENTS_REMIND_UNLINKED', '0') === '1',
   reminderMaxPerGroup: intOr('PARENTS_REMINDER_MAX_PER_GROUP', 40),
 
   // Telegram Mini App (shaxsiy kabinet) manzili — https bo'lishi shart.

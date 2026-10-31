@@ -115,7 +115,7 @@ function inactivityText({ firstName, targetTelegramId, count = 0, variant }) {
   return (
     body + progress +
     `\n\n⭐ Haftasiga kamida <b>${min} marta</b> faol bo'lsangiz (xabar, izoh yoki reaksiya), ` +
-    `farzandingizga <b>+3 ball</b> beriladi! 🎁`
+    `farzandingizga <b>+${require('../config').activeRewardPoints} ball</b> beriladi! 🎁`
   );
 }
 
@@ -127,6 +127,18 @@ function rewardText({ firstName, points, studentNames = [], targetTelegramId }) 
     `🎉 Tashakkur sizga, ${mention(targetTelegramId, firstName || 'Hurmatli ota-ona')}!\n\n` +
     `Haftadagi faolligingiz (xabar, izoh va reaksiyalar) uchun farzandingizga${students} ` +
     `<b>${points} ball</b> berildi ⭐\n\n` +
+    `Faolligingiz farzandingizning muvaffaqiyatiga hissa qo'shadi 💪`
+  );
+}
+
+/** Farzandiga bu hafta ball boshqa ota-onasi (otasi/onasi) faolligi uchun berilgan bo'lsa. */
+function thanksOnlyText({ firstName, studentNames = [], targetTelegramId }) {
+  const students = studentNames.length ? ` (<b>${escapeHtml(studentNames.join(', '))}</b>)` : '';
+  return (
+    `🎉 Tashakkur sizga, ${mention(targetTelegramId, firstName || 'Hurmatli ota-ona')}!\n\n` +
+    `Haftadagi faolligingiz uchun rahmat! Farzandingizga${students} bu hafta ball ` +
+    `oilangizdan boshqa ota-ona faolligi uchun allaqachon berilgan ⭐\n` +
+    `<i>(Bitta farzand uchun haftada faqat bitta ota-ona faolligi hisoblanadi)</i>\n\n` +
     `Faolligingiz farzandingizning muvaffaqiyatiga hissa qo'shadi 💪`
   );
 }
@@ -147,6 +159,7 @@ module.exports = {
   wasNotifiedRecently,
   inactivityText,
   rewardText,
+  thanksOnlyText,
   resultsButton,
   INACTIVE_VARIANTS,
   subscriptionText,

@@ -60,7 +60,7 @@ function elonText() {
     '2️⃣ Botda <b>«📞 Raqamni yuborish»</b> ni bosing\n' +
     '3️⃣ Tayyor! Farzandingiz avtomatik ulanadi ✅\n\n' +
     `⭐ Guruhda haftasiga kamida <b>${config.minMessagesForActive} marta</b> faol bo'lsangiz ` +
-    "(xabar, izoh yoki reaksiya), farzandingizga <b>+3 ball</b> beriladi.\n\n" +
+    `(xabar, izoh yoki reaksiya), farzandingizga <b>+${config.activeRewardPoints} ball</b> beriladi.\n\n` +
     "🔒 Farzandingiz natijalarini faqat siz ko'rasiz."
   );
 }

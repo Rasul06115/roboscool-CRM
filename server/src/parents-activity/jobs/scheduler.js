@@ -53,12 +53,37 @@ async function runWeeklyRewards() {
   logger.info('[parents] Mukofotlash boshlandi', { week: weekLabel });
 
   const activeList = await activity.getActiveParents(weekStart, config.minMessagesForActive);
+  // Eng faol ota-ona birinchi — bir farzandga ota ham, ona ham faol bo'lsa, ball eng faoliga yoziladi
+  activeList.sort((a, b) => (b.messageCount || 0) - (a.messageCount || 0));
+
+  // Bitta o'quvchiga haftada FAQAT BIR MARTA ball (otasi yoki onasi — bittasi hisoblanadi;
+  // bir ota-ona bir nechta guruhda faol bo'lsa ham bir marta)
+  const creditedThisWeek = new Set();
+  async function alreadyCredited(studentId) {
+    if (creditedThisWeek.has(studentId)) return true;
+    try {
+      const prev = await state.prisma.achievement.findFirst({
+        where: { studentId, type: 'PARENT_ACTIVITY', description: { startsWith: weekLabel } },
+        select: { id: true },
+      });
+      if (prev) { creditedThisWeek.add(studentId); return true; }
+    } catch (_) { /* tekshiruv o'xshamasa — xotiradagi ro'yxat yetarli */ }
+    return false;
+  }
 
   let rewardedParents = 0;
   let awardedStudents = 0;
   let unlinkedActive = 0;
 
+  const handledParents = new Set();
   for (const act of activeList) {
+    // Bir ota-ona bir nechta guruhda faol bo'lsa — faqat bir marta (eng faol guruhida) hisoblanadi
+    if (handledParents.has(String(act.telegramId))) {
+      await activity.markRewarded(act.id);
+      continue;
+    }
+    handledParents.add(String(act.telegramId));
+
     const students = await link.getLinkedStudents(act.telegramId);
 
     if (students.length === 0) {
@@ -68,8 +93,12 @@ async function runWeeklyRewards() {
       continue;
     }
 
-    // Har bir bog'langan o'quvchiga ball
+    // Har bir bog'langan o'quvchiga ball — agar bu hafta boshqa ota-onasi uchun hali berilmagan bo'lsa
+    const creditedNow = [];
     for (const s of students) {
+      if (await alreadyCredited(s.id)) continue;
+      creditedThisWeek.add(s.id);
+      creditedNow.push(s);
       const created = await achievement.addParentActivityPoints({
         studentId: s.id,
         points: config.activeRewardPoints,
@@ -85,12 +114,18 @@ async function runWeeklyRewards() {
       chatId: act.chatId,
       replyToMessageId: await activity.lastMessageId(act.telegramId, act.chatId),
       replyMarkup: notification.resultsButton(),
-      text: notification.rewardText({
-        firstName,
-        points: config.activeRewardPoints,
-        studentNames: students.map((s) => s.fullName),
-        targetTelegramId: act.telegramId,
-      }),
+      text: creditedNow.length
+        ? notification.rewardText({
+            firstName,
+            points: config.activeRewardPoints,
+            studentNames: creditedNow.map((s) => s.fullName),
+            targetTelegramId: act.telegramId,
+          })
+        : notification.thanksOnlyText({
+            firstName,
+            studentNames: students.map((s) => s.fullName),
+            targetTelegramId: act.telegramId,
+          }),
       type: 'REWARD_REPLY',
       targetTelegramId: act.telegramId,
     });
@@ -126,7 +161,8 @@ async function runWeeklyRewards() {
  * Nofaol ota-onalarga eslatma (har dushanba 08:00).
  *
  * Kimga: o'tgan hafta guruhda faolligi chegaradan (default 5) kam bo'lganlar —
- *   - oxirgi 60 kunda shu guruhda yozgan/reaksiya qo'ygan har kim,
+ *   - FAQAT telefon orqali ulangan (tasdiqlangan) ota-onalar — o'quvchilarga eslatma bormaydi
+ *     (PARENTS_REMIND_UNLINKED=1 bo'lsa: oxirgi 60 kunda guruhda yozgan har kim ham),
  *   - telefon orqali ulangan ota-onalar (guruh a'zosi bo'lsa).
  * Kimga EMAS: guruh adminlari (o'qituvchilar), botlar, o'quvchilarning o'zlari,
  *   oxirgi 6 kunda eslatma olganlar.
