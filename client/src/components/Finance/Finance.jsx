@@ -40,6 +40,20 @@ const getDynamicPrice = (course) => {
   return day <= 5 && hasDiscount ? course.discountPrice : course.price;
 };
 
+// ==================== BO'LIB TO'LASH ====================
+// Bir o'quvchining bir oy uchun to'lovlari → { paid, due, remaining, parts }
+// due — bo'lib to'lashda kiritilgan to'liq summa (oxirgisi). Eski to'lovlarda due yo'q → to'liq to'langan.
+function monthState(payments, studentId, month) {
+  const list = payments
+    .filter(p => p.studentId === studentId && p.monthFor === month)
+    .sort((a, b) => new Date(a.createdAt || a.paymentDate) - new Date(b.createdAt || b.paymentDate));
+  const paid = list.reduce((s, p) => s + p.amount, 0);
+  let due = null;
+  list.forEach(p => { if (p.monthTotal) due = p.monthTotal; });
+  const remaining = due !== null ? Math.max(0, due - paid) : 0;
+  return { list, paid, due, remaining, parts: list.length };
+}
+
 export default function Finance() {
   const [payments, setPayments] = useState([]);
   const [groups, setGroups] = useState([]);
@@ -51,6 +65,7 @@ export default function Finance() {
   const [filterMonth, setFilterMonth] = useState('');
   const [stats, setStats] = useState(null);
   const [preselectedStudent, setPreselectedStudent] = useState(null);
+  const [preselectedMonth, setPreselectedMonth] = useState(null);
   const [sendingSms, setSendingSms] = useState({});
   const [showPaymentsList, setShowPaymentsList] = useState(false); // Yashirilgan bo'ladi
   const [hidden, setHidden] = useState(readHidden);
@@ -89,8 +104,9 @@ export default function Finance() {
     try { await paymentsAPI.delete(id); toast.success("To'lov o'chirildi!"); loadData(); } catch (e) {}
   };
 
-  const openPaymentForStudent = (student) => {
+  const openPaymentForStudent = (student, month = null) => {
     setPreselectedStudent(student);
+    setPreselectedMonth(month);
     setShowModal(true);
   };
 
@@ -186,19 +202,20 @@ export default function Finance() {
     return groups.map(g => {
       const groupStudents = students.filter(s => s.groupId === g.id && s.status === 'ACTIVE');
       const paid = [];
+      const partial = [];
       const debtors = [];
       const coursePrice = getDynamicPrice(g.course);
       groupStudents.forEach(s => {
-        const payment = payments.find(p =>
-          p.studentId === s.id && p.monthFor === selectedMonth
-        );
-        if (payment) {
-          paid.push({ ...s, paymentAmount: payment.amount, paymentDate: payment.paymentDate });
-        } else {
+        const st = monthState(payments, s.id, selectedMonth);
+        if (st.parts === 0) {
           debtors.push(s);
+        } else if (st.remaining > 0) {
+          partial.push({ ...s, paidAmount: st.paid, monthTotal: st.due, remaining: st.remaining, parts: st.parts });
+        } else {
+          paid.push({ ...s, paymentAmount: st.paid, paymentDate: st.list[st.list.length - 1].paymentDate, parts: st.parts });
         }
       });
-      return { group: g, paid, debtors, total: groupStudents.length, coursePrice };
+      return { group: g, paid, partial, debtors, total: groupStudents.length, coursePrice };
     }).filter(g => g.total > 0);
   }, [groups, students, payments, selectedMonth]);
 
@@ -372,7 +389,12 @@ export default function Finance() {
                         {p.student?.group?.course?.icon} {p.student?.group?.name || '—'}
                       </span>
                     </td>
-                    <td className="px-3 py-3 font-bold text-green-600">+{formatMoney(p.amount)}</td>
+                    <td className="px-3 py-3 font-bold text-green-600">
+                      +{formatMoney(p.amount)}
+                      {p.monthTotal && p.amount < p.monthTotal && (
+                        <span className="block text-[10px] font-semibold text-amber-600">🟡 qism • jami {formatMoney(p.monthTotal)}</span>
+                      )}
+                    </td>
                     <td className="px-3 py-3">
                       <span className={`text-xs px-2 py-1 rounded-lg font-semibold ${
                         p.paymentMethod === 'CASH' ? 'bg-green-50 text-green-700' :
@@ -416,7 +438,7 @@ export default function Finance() {
           <p className="text-center text-gray-400 py-10">Guruh topilmadi</p>
         ) : (
           <div className="space-y-4">
-            {groupBreakdown.map(({ group, paid, debtors, total, coursePrice }) => {
+            {groupBreakdown.map(({ group, paid, partial, debtors, total, coursePrice }) => {
               const pct = total > 0 ? Math.round((paid.length / total) * 100) : 0;
               const c = group.course;
               return (
@@ -427,7 +449,7 @@ export default function Finance() {
                       <div>
                         <p className="font-bold text-sm" style={{ color: c?.color }}>{group.name}</p>
                         <p className="text-xs text-gray-500">
-                          {total} o'quvchi • {paid.length} to'lagan • {debtors.length} qarzdor
+                          {total} o'quvchi • {paid.length} to'lagan{partial.length ? ` • ${partial.length} qisman` : ''} • {debtors.length} qarzdor
                           {c?.price ? ` • ${formatMoney(coursePrice)} so'm` : ''}
                         </p>
                       </div>
@@ -440,11 +462,11 @@ export default function Finance() {
                           <Send size={12} /> {paid.length} ta tashakkur
                         </button>
                       )}
-                      {debtors.length > 0 && (
-                        <button onClick={() => sendBulkReminder(debtors)}
+                      {debtors.length + partial.length > 0 && (
+                        <button onClick={() => sendBulkReminder([...partial, ...debtors])}
                           className="flex items-center gap-1 px-3 py-1.5 bg-yellow-500 text-white rounded-lg text-xs font-semibold hover:bg-yellow-600"
                           title="Barcha qarzdorlarga eslatma SMS">
-                          <Send size={12} /> {debtors.length} ta eslatma
+                          <Send size={12} /> {debtors.length + partial.length} ta eslatma
                         </button>
                       )}
                       <div className="text-right">
@@ -469,7 +491,10 @@ export default function Finance() {
                                 {s.parentPhone && <p className="text-[10px] text-gray-400 font-mono">{s.parentPhone}</p>}
                               </div>
                               <div className="flex items-center gap-1.5 ml-2">
-                                <span className="text-xs font-bold text-green-600">+{formatMoney(s.paymentAmount)}</span>
+                                <span className="text-xs font-bold text-green-600">
+                                  +{hidden ? HIDDEN : formatMoney(s.paymentAmount)}
+                                  {s.parts > 1 && <span className="block text-[10px] font-semibold text-gray-400 text-right">{s.parts} qismda</span>}
+                                </span>
                                 <button onClick={() => sendThankYouSms(s)}
                                   disabled={sendingSms[s.id]}
                                   className="p-1.5 bg-green-600 text-white rounded-lg hover:bg-green-700 text-xs font-bold disabled:opacity-50"
@@ -483,9 +508,50 @@ export default function Finance() {
                       )}
                     </div>
                     <div className="p-4">
+                      {partial.length > 0 && (
+                        <div className="mb-4">
+                          <h4 className="text-xs font-bold text-amber-600 mb-2">🟡 Qisman to'laganlar ({partial.length})</h4>
+                          <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                            {partial.map(s => {
+                              const pctPaid = Math.min(100, Math.round((s.paidAmount / s.monthTotal) * 100));
+                              return (
+                                <div key={s.id} className="p-2 bg-amber-50/70 border border-amber-100 rounded-lg">
+                                  <div className="flex justify-between items-center gap-2">
+                                    <div className="flex-1 min-w-0">
+                                      <p className="text-sm font-medium text-gray-700 truncate">{s.fullName}</p>
+                                      <p className="text-[11px] text-gray-500">
+                                        To'landi: <b className="text-green-600">{hidden ? HIDDEN : formatMoney(s.paidAmount)}</b>
+                                        {' / '}{hidden ? HIDDEN : formatMoney(s.monthTotal)}
+                                        {s.parts > 1 ? ` • ${s.parts} qism` : ''}
+                                      </p>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <span className="text-xs font-bold text-red-600 mr-1 text-right">
+                                        Qarz<br />-{hidden ? HIDDEN : formatMoney(s.remaining)}
+                                      </span>
+                                      <button onClick={() => openPaymentForStudent(s, selectedMonth)}
+                                        className="p-1.5 bg-teal-600 text-white rounded-lg hover:bg-teal-700 text-xs font-bold"
+                                        title="Qolganini to'lash">💰</button>
+                                      <button onClick={() => sendPaymentReminder(s)}
+                                        disabled={sendingSms[s.id]}
+                                        className="p-1.5 bg-yellow-500 text-white rounded-lg hover:bg-yellow-600 text-xs font-bold disabled:opacity-50"
+                                        title="To'lov eslatma SMS">
+                                        {sendingSms[s.id] ? '...' : '📱'}
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <div className="w-full bg-amber-100 rounded-full h-1.5 mt-1.5">
+                                    <div className="h-1.5 rounded-full bg-amber-500" style={{ width: `${pctPaid}%` }} />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                       <h4 className="text-xs font-bold text-red-600 mb-2">❌ Qarzdorlar ({debtors.length})</h4>
                       {debtors.length === 0 ? (
-                        <p className="text-xs text-green-600 py-2 font-semibold">🎉 Hammasi to'lagan!</p>
+                        <p className="text-xs text-green-600 py-2 font-semibold">{partial.length ? "To'lamagan yo'q" : "🎉 Hammasi to'lagan!"}</p>
                       ) : (
                         <div className="space-y-1.5 max-h-48 overflow-y-auto">
                           {debtors.map(s => (
@@ -505,7 +571,7 @@ export default function Finance() {
                                     ? applyPercent(coursePrice, discountByStudent.get(s.id).discountPercent)
                                     : coursePrice)}
                                 </span>
-                                <button onClick={() => openPaymentForStudent(s)}
+                                <button onClick={() => openPaymentForStudent(s, selectedMonth)}
                                   className="p-1.5 bg-teal-600 text-white rounded-lg hover:bg-teal-700 text-xs font-bold"
                                   title="To'lov qabul qilish">💰</button>
                                 <button onClick={() => sendPaymentReminder(s)}
@@ -533,6 +599,8 @@ export default function Finance() {
         students={students}
         courses={courses}
         preselectedStudent={preselectedStudent}
+        preselectedMonth={preselectedMonth}
+        payments={payments}
         onSave={async (form, usedDiscount) => {
           try {
             await paymentsAPI.create(form);
@@ -548,17 +616,18 @@ export default function Finance() {
             fetchDiscounts(selectedMonth).then(setDiscounts);
             setShowModal(false);
             setPreselectedStudent(null);
+            setPreselectedMonth(null);
             loadData();
           } catch (e) {}
         }}
-        onClose={() => { setShowModal(false); setPreselectedStudent(null); }}
+        onClose={() => { setShowModal(false); setPreselectedStudent(null); setPreselectedMonth(null); }}
       />}
     </div>
   );
 }
 
 // ==================== TO'LOV MODAL ====================
-function PaymentModal({ groups, students, courses, preselectedStudent, onSave, onClose }) {
+function PaymentModal({ groups, students, courses, preselectedStudent, preselectedMonth, payments = [], onSave, onClose }) {
   const [filterGroup, setFilterGroup] = useState(preselectedStudent?.groupId || '');
 
   const initStudent = preselectedStudent;
@@ -569,9 +638,12 @@ function PaymentModal({ groups, students, courses, preselectedStudent, onSave, o
     studentId: preselectedStudent?.id || '',
     amount: initPrice || '',
     paymentMethod: 'CASH',
-    monthFor: new Date().toISOString().slice(0, 7),
+    monthFor: preselectedMonth || new Date().toISOString().slice(0, 7),
     note: '',
   });
+  // Bo'lib to'lash: yoqilgan bo'lsa, oylik to'liq summa alohida kiritiladi
+  const [split, setSplit] = useState(false);
+  const [monthTotal, setMonthTotal] = useState('');
   const [modalDiscounts, setModalDiscounts] = useState([]);
   const [useDiscount, setUseDiscount] = useState(false);
 
@@ -597,9 +669,10 @@ function PaymentModal({ groups, students, courses, preselectedStudent, onSave, o
     : '';
 
   const applyTopDiscount = () => {
-    if (!studentDiscount || !coursePrice) return;
+    if (!studentDiscount || !coursePrice || hasOpenDebt) return;
     setUseDiscount(true);
-    setForm(f => ({ ...f, amount: discountedPrice, note: f.note && f.note !== discountNote ? f.note : discountNote }));
+    if (split && !hasOpenDebt) setMonthTotal(discountedPrice);
+    setForm(f => ({ ...f, amount: split && !hasOpenDebt ? Math.round(discountedPrice / 2 / 1000) * 1000 : discountedPrice, note: f.note && f.note !== discountNote ? f.note : discountNote }));
   };
 
   // Oldindan tanlangan o'quvchida chegirma bo'lsa — avtomatik qo'llash
@@ -610,12 +683,47 @@ function PaymentModal({ groups, students, courses, preselectedStudent, onSave, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [studentDiscount?.id, coursePrice]);
 
+  // Shu o'quvchining shu oy uchun oldingi to'lovlari (bo'lib to'layotgan bo'lsa — qoldiq)
+  const prev = form.studentId ? monthState(payments, form.studentId, form.monthFor) : null;
+  const hasOpenDebt = Boolean(prev && prev.due !== null && prev.remaining > 0);
+  const alreadyFull = Boolean(prev && prev.parts > 0 && !hasOpenDebt);
+
+  // Qoldiq bor oy tanlansa — summa = qoldiq, to'liq summa = oldingi kelishuv
+  useEffect(() => {
+    if (hasOpenDebt) {
+      setSplit(true);
+      setMonthTotal(prev.due);
+      setForm(f => ({ ...f, amount: prev.remaining }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.studentId, form.monthFor, hasOpenDebt]);
+
+  const totalNum = Number(monthTotal) || 0;
+  const alreadyPaid = prev ? prev.paid : 0;
+  const leftAfter = split && totalNum > 0 ? Math.max(0, totalNum - alreadyPaid - (Number(form.amount) || 0)) : 0;
+
+  const toggleSplit = () => {
+    if (hasOpenDebt) return; // qoldiq to'lanayotganda doim bo'lib to'lash
+    if (!split) {
+      // To'liq summa = hozirgi narx (chegirma qo'llangan bo'lsa — chegirmali), to'lov — yarmi
+      const full = Number(form.amount) || coursePrice || 0;
+      setMonthTotal(full || '');
+      setForm(f => ({ ...f, amount: full ? Math.round(full / 2 / 1000) * 1000 : f.amount }));
+      setSplit(true);
+    } else {
+      setForm(f => ({ ...f, amount: Number(monthTotal) || f.amount }));
+      setSplit(false);
+    }
+  };
+
   const handleStudentChange = (studentId) => {
     const student = students.find(s => s.id === studentId);
     const group = student ? groups.find(g => g.id === student.groupId) : null;
     const course = group?.course || null;
     const price = course ? getDynamicPrice(course) : '';
     setUseDiscount(false);
+    setSplit(false);
+    setMonthTotal('');
     setForm({ ...form, studentId, amount: price, note: form.note === discountNote ? '' : form.note });
   };
 
@@ -706,13 +814,59 @@ function PaymentModal({ groups, students, courses, preselectedStudent, onSave, o
             </div>
           )}
 
+          {/* Shu oy uchun oldingi to'lovlar */}
+          {hasOpenDebt && (
+            <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-sm">
+              <p className="font-bold text-amber-700">🟡 Bu oy bo'lib to'lanmoqda</p>
+              <p className="text-xs text-gray-600 mt-1">
+                To'liq summa: <b>{formatMoney(prev.due)}</b> • Oldin to'langan: <b className="text-green-600">{formatMoney(prev.paid)}</b> ({prev.parts} qism)
+              </p>
+              <p className="text-xs font-bold text-red-600 mt-0.5">Qoldiq (qarz): {formatMoney(prev.remaining)} so'm</p>
+            </div>
+          )}
+          {alreadyFull && (
+            <div className="p-3 rounded-xl border border-green-200 bg-green-50 text-xs text-green-700 font-semibold">
+              ✅ Bu oy uchun to'lov allaqachon qilingan ({formatMoney(prev.paid)} so'm). Yana qabul qilsangiz — qo'shimcha to'lov bo'ladi.
+            </div>
+          )}
+
+          {form.studentId && !alreadyFull && (
+            <div className={`p-3 rounded-xl border ${split ? 'border-amber-200 bg-amber-50/60' : 'border-gray-200'}`}>
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input type="checkbox" checked={split} onChange={toggleSplit} disabled={hasOpenDebt}
+                  className="w-4 h-4 accent-amber-500" />
+                <span className="text-sm font-semibold text-gray-700">✂️ Bo'lib to'lash</span>
+                <span className="text-[11px] text-gray-400">(oyning bir qismi hozir, qolgani keyin)</span>
+              </label>
+              {split && (
+                <div className="mt-3 space-y-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1">Oylik to'liq summa</label>
+                    <input className={ic} type="number" value={monthTotal} disabled={hasOpenDebt}
+                      onChange={e => setMonthTotal(e.target.value)} placeholder="Masalan: 450000" />
+                  </div>
+                  {totalNum > 0 && (
+                    <div className="flex justify-between text-xs font-semibold px-1">
+                      <span className="text-green-600">
+                        To'lanadi: {formatMoney(alreadyPaid + (Number(form.amount) || 0))} / {formatMoney(totalNum)}
+                      </span>
+                      <span className={leftAfter > 0 ? 'text-red-600' : 'text-green-600'}>
+                        {leftAfter > 0 ? `Qarz qoladi: ${formatMoney(leftAfter)}` : "✅ To'liq yopiladi"}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Summa *</label>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">{split ? "Hozir to'lanayotgan *" : 'Summa *'}</label>
               <input className={ic} type="number" value={form.amount}
                 onChange={e => setForm({ ...form, amount: e.target.value })}
                 placeholder={coursePrice ? String(coursePrice) : "Summa"} />
-              {selectedCourse && (
+              {selectedCourse && !split && (
                 <div className="flex gap-1 mt-1 flex-wrap">
                   {selectedCourse.discountPrice && selectedCourse.discountPrice !== selectedCourse.price && (
                     <button onClick={() => setForm({ ...form, amount: selectedCourse.discountPrice })}
@@ -758,7 +912,13 @@ function PaymentModal({ groups, students, courses, preselectedStudent, onSave, o
               if (!form.studentId) { toast.error("O'quvchi tanlang!"); return; }
               if (!form.amount || Number(form.amount) <= 0) { toast.error("Summani kiriting!"); return; }
               const markDiscount = useDiscount && studentDiscount && !studentDiscount.applied ? studentDiscount : null;
-              onSave({ ...form, amount: Number(form.amount) }, markDiscount);
+              if (split) {
+                if (!totalNum) { toast.error("Oylik to'liq summani kiriting!"); return; }
+                if (alreadyPaid + Number(form.amount) > totalNum) {
+                  toast.error(`To'lov qoldiqdan (${formatMoney(Math.max(0, totalNum - alreadyPaid))}) oshib ketdi!`); return;
+                }
+              }
+              onSave({ ...form, amount: Number(form.amount), ...(split ? { monthTotal: totalNum } : {}) }, markDiscount);
             }}
               className="px-5 py-2.5 bg-teal-600 text-white rounded-xl text-sm font-semibold hover:bg-teal-700">
               Qabul qilish

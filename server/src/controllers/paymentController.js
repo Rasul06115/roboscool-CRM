@@ -1,5 +1,33 @@
 const prisma = require('../config/prisma');
 
+// ==================== BO'LIB TO'LASH ====================
+// payments.month_total — shu oy uchun kelishilgan TO'LIQ summa (bo'lib to'langanda).
+// Ustun schema.prisma ga qo'shilmagan: raw SQL orqali ishlatiladi. SQL ishga tushirilmagan
+// bo'lsa ham CRM ishlayveradi (bo'lib to'lash shunchaki saqlanmaydi).
+
+/** { paymentId: monthTotal } — faqat month_total kiritilgan to'lovlar */
+async function loadMonthTotals() {
+  try {
+    const rows = await prisma.$queryRaw`
+      SELECT "id", "month_total" FROM "payments" WHERE "month_total" IS NOT NULL`;
+    const m = new Map();
+    rows.forEach(r => m.set(r.id, Number(r.month_total)));
+    return m;
+  } catch (_) {
+    return new Map();
+  }
+}
+
+/** Bir oy uchun to'lovlar → { paid, due|null } (due — oxirgi kiritilgan to'liq summa) */
+function monthState(payments, totals) {
+  const paid = payments.reduce((s, p) => s + p.amount, 0);
+  let due = null;
+  [...payments]
+    .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
+    .forEach(p => { if (totals.has(p.id)) due = totals.get(p.id); });
+  return { paid, due };
+}
+
 exports.getAll = async (req, res, next) => {
   try {
     const payments = await prisma.payment.findMany({
@@ -18,13 +46,17 @@ exports.getAll = async (req, res, next) => {
       },
       orderBy: { paymentDate: 'desc' },
     });
-    res.json({ success: true, data: payments });
+    const totals = await loadMonthTotals();
+    res.json({
+      success: true,
+      data: payments.map(p => ({ ...p, monthTotal: totals.has(p.id) ? totals.get(p.id) : null })),
+    });
   } catch (err) { next(err); }
 };
 
 exports.create = async (req, res, next) => {
   try {
-    const { studentId, amount, paymentMethod, monthFor, note } = req.body;
+    const { studentId, amount, paymentMethod, monthFor, note, monthTotal } = req.body;
     if (!studentId || !amount) return res.status(400).json({ success: false, error: "O'quvchi va summa kerak" });
 
     const payment = await prisma.payment.create({
@@ -36,6 +68,15 @@ exports.create = async (req, res, next) => {
         note: note || null,
       },
     });
+
+    // Bo'lib to'lash: shu oy uchun to'liq summa (to'lovdan katta bo'lsa yoki oldingi qism bo'lsa)
+    const total = Number(monthTotal);
+    if (Number.isFinite(total) && total > 0) {
+      try {
+        await prisma.$executeRaw`UPDATE "payments" SET "month_total" = ${Math.round(total)}::int WHERE "id" = ${payment.id}`;
+        payment.monthTotal = Math.round(total);
+      } catch (_) { /* ustun yo'q — bosqich13-migration.sql ishga tushirilmagan */ }
+    }
 
     // Balansni yangilash
     await prisma.student.update({
@@ -83,11 +124,21 @@ exports.getStats = async (req, res, next) => {
         }
       }),
     ]);
+    const totals = await loadMonthTotals();
 
-    // Bu oy uchun to'lov qilmaganlar = qarzdorlar
-    const debtors = allActive
-      .filter(s => s.payments.length === 0)
-      .map(s => ({ ...s, balance: -400000, payments: undefined }));
+    // Qarzdorlar: bu oy umuman to'lamaganlar + bo'lib to'lab, qoldig'i borlar
+    const debtors = [];
+    allActive.forEach(s => {
+      const price = s.group?.course?.price || 400000;
+      if (s.payments.length === 0) {
+        debtors.push({ ...s, balance: -price, paidAmount: 0, payments: undefined });
+        return;
+      }
+      const { paid, due } = monthState(s.payments, totals);
+      if (due !== null && paid < due) {
+        debtors.push({ ...s, balance: -(due - paid), paidAmount: paid, monthTotal: due, partial: true, payments: undefined });
+      }
+    });
 
     res.json({
       success: true,
