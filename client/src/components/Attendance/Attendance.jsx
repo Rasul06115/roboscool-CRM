@@ -13,6 +13,16 @@ export default function Attendance() {
   const [saving, setSaving] = useState(false);
   const [sendSms, setSendSms] = useState(true);
   const [showAchievementModal, setShowAchievementModal] = useState(null);
+  // Har bir o'quvchining jami / oylik / yillik bali va markaz bo'yicha o'rni
+  const [pointStats, setPointStats] = useState({});
+
+  const loadPointStats = async () => {
+    try {
+      const r = await api.get('/rewards/student-stats');
+      setPointStats(r.data || {});
+    } catch (_) { /* statistika bo'lmasa ham davomat ishlayveradi */ }
+  };
+  useEffect(() => { loadPointStats(); }, []);
 
   useEffect(() => {
     groupsAPI.getAll().then(r => setGroups(r.data));
@@ -58,6 +68,7 @@ export default function Attendance() {
       });
       toast.success(res.message || 'Davomat saqlandi!');
       loadAttendance();
+      loadPointStats();
     } catch (e) { console.error(e); }
     finally { setSaving(false); }
   };
@@ -177,6 +188,7 @@ export default function Attendance() {
                         <span className="text-gray-400 text-xs">{i + 1}</span>
                         <div>
                           <p className="font-semibold text-gray-900">{a.studentName}</p>
+                          {pointStats[a.studentId] && <PointStats st={pointStats[a.studentId]} />}
                         </div>
                       </div>
                     </td>
@@ -252,7 +264,7 @@ export default function Attendance() {
         <AchievementModal
           student={showAchievementModal}
           onClose={() => setShowAchievementModal(null)}
-          onSaved={loadAttendance}
+          onSaved={() => { loadAttendance(); loadPointStats(); }}
         />
       )}
     </div>
@@ -260,6 +272,29 @@ export default function Attendance() {
 }
 
 // ==================== BALL BERISH MODAL ====================
+// O'quvchi ismi ostida: jami ball + markazdagi o'rni, oylik va yillik ball + o'rni
+const medal = (r) => (r === 1 ? '🥇' : r === 2 ? '🥈' : r === 3 ? '🥉' : null);
+function RankPill({ label, points, rank, tone }) {
+  return (
+    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap ${tone}`}>
+      {label}: {points > 0 ? `+${points}` : 0}
+      {rank ? <span className="opacity-80">• {medal(rank) || `${rank}-o'rin`}</span> : null}
+    </span>
+  );
+}
+function PointStats({ st }) {
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1">
+      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-teal-50 text-teal-700 whitespace-nowrap"
+        title="Jami ball va markaz bo'yicha o'rni">
+        ⭐ {st.total} ball{st.totalRank ? ` • ${medal(st.totalRank) || ''} ${st.totalRank}-o'rin` : ''}
+      </span>
+      <RankPill label="Oy" points={st.monthly} rank={st.monthlyRank} tone="bg-amber-50 text-amber-700" />
+      <RankPill label="Yil" points={st.yearly} rank={st.yearlyRank} tone="bg-violet-50 text-violet-700" />
+    </div>
+  );
+}
+
 function AchievementModal({ student, onClose, onSaved }) {
   const [form, setForm] = useState({
     type: 'HOMEWORK',

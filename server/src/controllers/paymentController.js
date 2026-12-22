@@ -1,5 +1,73 @@
 const prisma = require('../config/prisma');
 
+// ==================== TO'LOV XABARI (SMS + Telegram) ====================
+const MONTHS_UZ = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
+const fmt = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const monthWord = (monthFor) => {
+  const m = /^(\d{4})-(\d{2})$/.exec(monthFor || '');
+  return m ? MONTHS_UZ[Number(m[2]) - 1] : null;
+};
+
+/** To'lov xabari matni: to'liq yoki qisman (qoldiq bilan) */
+function paymentNoticeText({ studentName, monthFor, amount, paid, due }) {
+  const oy = monthWord(monthFor);
+  const oyText = oy ? `${oy} oyi` : 'oylik';
+  if (due && paid < due) {
+    return `Hurmatli ota-ona! Farzandingiz ${studentName} uchun ${oyText} to'lovining ${fmt(amount)} so'mi qabul qilindi. ` +
+      `Qoldiq: ${fmt(due - paid)} so'm. ROBOSCHOOL`;
+  }
+  if (due && paid > amount) {
+    return `Hurmatli ota-ona! Farzandingiz ${studentName} uchun ${oyText} to'lovining qolgan ${fmt(amount)} so'mi qabul qilindi. ` +
+      `To'lov to'liq yopildi. Rahmat! ROBOSCHOOL`;
+  }
+  return `Hurmatli ota-ona! Farzandingiz ${studentName} uchun ${oyText} to'lovi ${fmt(amount)} so'm qabul qilindi. Rahmat! ROBOSCHOOL`;
+}
+
+/** Fon rejimida: SMS (asosiy raqamga) + Telegram (botga ulangan ota-onalarga). Xato bo'lsa to'lovga ta'sir qilmaydi. */
+async function notifyPayment(payment, monthTotal) {
+  const logger = require('../config/logger');
+  try {
+    const student = await prisma.student.findUnique({
+      where: { id: payment.studentId },
+      select: { fullName: true, parentPhone: true },
+    });
+    if (!student) return;
+
+    // Shu oy uchun jami to'langan (bo'lib to'lashda qoldiqni ko'rsatish uchun)
+    let paid = payment.amount;
+    let due = monthTotal || null;
+    if (payment.monthFor) {
+      const monthPays = await prisma.payment.findMany({
+        where: { studentId: payment.studentId, monthFor: payment.monthFor },
+        select: { id: true, amount: true, createdAt: true },
+      });
+      paid = monthPays.reduce((s, p) => s + p.amount, 0);
+      if (!due) due = monthState(monthPays, await loadMonthTotals()).due;
+    }
+    const text = paymentNoticeText({ studentName: student.fullName, monthFor: payment.monthFor, amount: payment.amount, paid, due });
+
+    if (student.parentPhone) {
+      const { sendSms } = require('../services/smsService');
+      await sendSms(student.parentPhone, text);
+    }
+
+    // Telegram: telefon orqali ulangan ota-onalarga (bepul)
+    try {
+      const state = require('../parents-activity/state');
+      if (state.bot) {
+        const links = await prisma.$queryRaw`
+          SELECT DISTINCT "telegram_id" FROM "parent_links" WHERE "student_id" = ${payment.studentId}`;
+        for (const l of links) {
+          await state.bot.sendMessage(String(l.telegram_id), `💳 ${text.replace(/ ROBOSCHOOL$/, '')}\n\n🤖 Roboschool o'quv markazi`)
+            .catch(() => {});
+        }
+      }
+    } catch (_) { /* Telegram ixtiyoriy */ }
+  } catch (err) {
+    logger.error("To'lov xabari yuborilmadi", { error: err.message });
+  }
+}
+
 // ==================== BO'LIB TO'LASH ====================
 // payments.month_total — shu oy uchun kelishilgan TO'LIQ summa (bo'lib to'langanda).
 // Ustun schema.prisma ga qo'shilmagan: raw SQL orqali ishlatiladi. SQL ishga tushirilmagan
@@ -56,7 +124,7 @@ exports.getAll = async (req, res, next) => {
 
 exports.create = async (req, res, next) => {
   try {
-    const { studentId, amount, paymentMethod, monthFor, note, monthTotal } = req.body;
+    const { studentId, amount, paymentMethod, monthFor, note, monthTotal, notify } = req.body;
     if (!studentId || !amount) return res.status(400).json({ success: false, error: "O'quvchi va summa kerak" });
 
     const payment = await prisma.payment.create({
@@ -83,6 +151,11 @@ exports.create = async (req, res, next) => {
       where: { id: studentId },
       data: { balance: { increment: Number(amount) } },
     });
+
+    // Ota-onaga "to'lov qabul qilindi" xabari (javobni kutdirmaydi)
+    if (notify !== false) {
+      notifyPayment(payment, payment.monthTotal || null);
+    }
 
     res.status(201).json({ success: true, data: payment });
   } catch (err) { next(err); }

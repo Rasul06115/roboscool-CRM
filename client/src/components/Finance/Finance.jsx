@@ -604,7 +604,7 @@ export default function Finance() {
         onSave={async (form, usedDiscount) => {
           try {
             await paymentsAPI.create(form);
-            toast.success("To'lov qabul qilindi!");
+            toast.success(form.notify ? "To'lov qabul qilindi! Ota-onaga SMS yuborilmoqda 📱" : "To'lov qabul qilindi!");
             if (usedDiscount && !usedDiscount.applied) {
               try {
                 await api.patch(`/rewards/discounts/${usedDiscount.id}`, { applied: true });
@@ -643,6 +643,7 @@ function PaymentModal({ groups, students, courses, preselectedStudent, preselect
   });
   // Bo'lib to'lash: yoqilgan bo'lsa, oylik to'liq summa alohida kiritiladi
   const [split, setSplit] = useState(false);
+  const [notify, setNotify] = useState(true); // ota-onaga "to'lov qabul qilindi" SMS
   const [monthTotal, setMonthTotal] = useState('');
   const [modalDiscounts, setModalDiscounts] = useState([]);
   const [useDiscount, setUseDiscount] = useState(false);
@@ -905,6 +906,17 @@ function PaymentModal({ groups, students, courses, preselectedStudent, preselect
             </div>
           </div>
 
+          <label className="flex items-start gap-2 cursor-pointer select-none p-3 rounded-xl border border-gray-200">
+            <input type="checkbox" checked={notify} onChange={e => setNotify(e.target.checked)} className="w-4 h-4 mt-0.5 accent-teal-600" />
+            <span className="text-sm">
+              <span className="font-semibold text-gray-700">📱 Ota-onaga SMS yuborish</span>
+              <span className="block text-[11px] text-gray-400">
+                {selectedStudent?.parentPhone ? selectedStudent.parentPhone : "Telefon raqami yo'q"} • "…{form.monthFor ? ['yanvar','fevral','mart','aprel','may','iyun','iyul','avgust','sentabr','oktabr','noyabr','dekabr'][Number(form.monthFor.slice(5, 7)) - 1] : ''} oyi to'lovi qabul qilindi"
+                {' '}• botga ulangan ota-onaga Telegram'da ham
+              </span>
+            </span>
+          </label>
+
           <div className="flex justify-end gap-3">
             <button onClick={onClose}
               className="px-5 py-2.5 bg-gray-100 text-gray-700 rounded-xl text-sm font-semibold">Bekor</button>
@@ -918,7 +930,7 @@ function PaymentModal({ groups, students, courses, preselectedStudent, preselect
                   toast.error(`To'lov qoldiqdan (${formatMoney(Math.max(0, totalNum - alreadyPaid))}) oshib ketdi!`); return;
                 }
               }
-              onSave({ ...form, amount: Number(form.amount), ...(split ? { monthTotal: totalNum } : {}) }, markDiscount);
+              onSave({ ...form, amount: Number(form.amount), notify, ...(split ? { monthTotal: totalNum } : {}) }, markDiscount);
             }}
               className="px-5 py-2.5 bg-teal-600 text-white rounded-xl text-sm font-semibold hover:bg-teal-700">
               Qabul qilish
