@@ -39,7 +39,7 @@ const ADMIN_COMMANDS = [
   { command: 'stats', description: '📊 CRM statistika' },
   { command: 'debtors', description: '⚠️ Qarzdorlar' },
   { command: 'users', description: '👥 Bot foydalanuvchilari' },
-  { command: 'reklama', description: '📢 Ommaviy xabar' },
+  { command: 'reklama', description: '📢 Ommaviy e\'lon (matn, rasm, video)' },
 ];
 
 function isAdminId(id) {

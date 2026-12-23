@@ -59,7 +59,7 @@ const initBot = () => {
           `/stats — Statistika\n` +
           `/debtors — Qarzdorlar\n` +
           `/users — Foydalanuvchilar\n` +
-          `/reklama — Ommaviy xabar\n` +
+          `/reklama — Ommaviy e'lon (matn, rasm, video)\n` +
           `/bekor — Bekor qilish\n\n` +
           `Ota-onalar uchun: O'quvchi ismini yozing.`
         );
@@ -101,23 +101,8 @@ const initBot = () => {
       }
     });
 
-    let waitingForBroadcast = false;
-
-    bot.onText(/\/reklama/, async (msg) => {
-      if (msg.chat.type !== 'private') return;
-      if (!isAdmin(msg.chat.id)) return bot.sendMessage(msg.chat.id, '⛔ Bu buyruq faqat admin uchun.');
-      const total = await prisma.botUser.count().catch(() => 0);
-      waitingForBroadcast = true;
-      bot.sendMessage(msg.chat.id, `📢 Ommaviy xabar\n\n👥 ${total} ta foydalanuvchiga yuboriladi.\n\nMatnni yozing (yoki /bekor):`);
-    });
-
-    bot.onText(/\/bekor/, (msg) => {
-      if (msg.chat.type !== 'private') return;
-      if (isAdmin(msg.chat.id) && waitingForBroadcast) {
-        waitingForBroadcast = false;
-        bot.sendMessage(msg.chat.id, '❌ Bekor qilindi.');
-      }
-    });
+    // /reklama va /bekor — parents-activity/handlers/broadcast.js da
+    // (matn, rasm+izoh, video+izoh, albom; oldindan ko'rish va tasdiqlash bilan)
 
     bot.onText(/\/stats/, async (msg) => {
       if (msg.chat.type !== 'private') return;
@@ -180,25 +165,10 @@ const initBot = () => {
 
       await saveUser(msg);
 
-      // Reklama yuborish
-      if (isAdmin(chatId) && waitingForBroadcast) {
-        waitingForBroadcast = false;
-        const users = await prisma.botUser.findMany();
-        let sent = 0, failed = 0;
-        bot.sendMessage(chatId, `📤 Yuborilmoqda... ${users.length} ta foydalanuvchiga`);
-        for (const user of users) {
-          try {
-            await sendLongMessage(user.chatId, text);
-            sent++;
-          } catch (e) {
-            failed++;
-            logger.error(`Broadcast fail: ${e.message}`);
-          }
-          await new Promise(r => setTimeout(r, 50));
-        }
-        bot.sendMessage(chatId, `✅ Yuborildi!\n\n📨 ${sent}\n❌ ${failed}\n👥 Jami: ${users.length}`);
-        return;
-      }
+      // /reklama kutilayotganda admin matni — e'lon (broadcast.js), qidiruv emas
+      try {
+        if (require('../parents-activity/state').broadcast) return;
+      } catch (_) { /* modul yo'q */ }
 
       // Ota-ona qidiruvi
       try {

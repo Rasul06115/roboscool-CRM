@@ -13,6 +13,7 @@ const photos = require('./handlers/photos');
 const groupLink = require('./handlers/groupLink');
 const reactions = require('./handlers/reactions');
 const onboarding = require('./handlers/onboarding');
+const broadcast = require('./handlers/broadcast');
 
 /**
  * Ota-onalar aktivlik moduli + oylik TOP chegirma.
@@ -50,6 +51,7 @@ function init({ bot, prisma, logger }) {
   groupLink.register();
   reactions.register();
   onboarding.register();
+  broadcast.register();
   scheduler.start();
 
   state.logger.info('[parents] ✅ Ota-onalar aktivlik moduli ishga tushdi');

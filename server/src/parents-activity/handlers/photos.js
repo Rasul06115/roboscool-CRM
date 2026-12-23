@@ -91,6 +91,7 @@ async function onPhoto(msg) {
   try {
     if (!msg?.chat || msg.chat.type !== 'private' || !Array.isArray(msg.photo)) return;
     if (!isAdmin(msg)) return; // ota-onalar yuborgan rasmlar e'tiborsiz qoldiriladi
+    if (state.broadcast) return; // /reklama: rasm e'lon uchun, o'quvchi rasmi emas
 
     const fileId = largestFileId(msg.photo);
     const caption = (msg.caption || '').trim();
@@ -121,6 +122,7 @@ async function onText(msg) {
   const { logger } = state;
   try {
     if (!msg?.chat || msg.chat.type !== 'private' || !isAdmin(msg)) return;
+    if (state.broadcast) return; // /reklama: matn e'lon uchun
     const text = (msg.text || '').trim();
     if (!text || text.startsWith('/')) return;
 
